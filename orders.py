@@ -12,7 +12,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload, lazyload
 
-from models import Order, OrderItem, Product, Stock, User
+from models import Order, OrderItem, Product, Stock, User, write_session
 
 
 class OrderError(ValueError):
@@ -72,7 +72,7 @@ def format_price(amount):
 def take_pairs(db, item):
     rows = db.query(Stock.id, Stock.amount).filter(
         Stock.product_id == item.product_id, Stock.size_id == item.size_id, Stock.amount > 0
-    ).order_by(Stock.id).with_for_update().all()
+    ).order_by(Stock.id).all()
     available = sum(row.amount for row in rows)
     if available < item.quantity:
         raise OrderError(
@@ -97,7 +97,7 @@ def take_pairs(db, item):
 def return_pairs(db, product_id, size_id, quantity):
     stock_id = db.scalar(select(Stock.id).where(
         Stock.product_id == product_id, Stock.size_id == size_id, Stock.amount >= 0,
-    ).order_by(Stock.id).limit(1).with_for_update())
+    ).order_by(Stock.id).limit(1))
     if stock_id is None:
         db.add(Stock(product_id=product_id, size_id=size_id, amount=quantity))
     else:
@@ -118,7 +118,6 @@ def check_cart_prices(db, cart, today):
 
 
 def append_order_items(db, order, cart):
-    # Блокируем остатки в одном порядке, даже если покупатели добавили их в разном порядке.
     for key in sorted(cart):
         take_pairs(db, cart[key])
     for item in cart.values():
@@ -131,7 +130,7 @@ def append_order_items(db, order, cart):
 def update_order_items(db, order_id, product_rows):
     current_items = db.scalars(select(OrderItem).options(lazyload('*')).where(
         OrderItem.order_id == order_id,
-    ).order_by(OrderItem.id).with_for_update()).all()
+    ).order_by(OrderItem.id)).all()
     originals = {item.id: (item.product_id, item.size_id, item.price)
                  for items, _ in product_rows for item in items}
     if {item.id: (item.product_id, item.size_id, item.price) for item in current_items} != originals:
@@ -165,7 +164,7 @@ def save_order(database, user_id, cart):
     if not cart or any(line.quantity < 1 for line in cart.values()):
         raise OrderError('Добавьте хотя бы одну пару в заказ.')
     today = date.today()
-    with Session(database) as db:
+    with write_session(database) as db:
         if db.get(User, user_id) is None:
             raise OrderError('Пользователь больше недоступен. Войдите снова.')
         check_cart_prices(db, cart, today)
@@ -174,13 +173,12 @@ def save_order(database, user_id, cart):
         db.add(order)
         db.flush()
         order_id = order.id
-        db.commit()
     return order_id, today
 
 
 def delete_order(database, order_id):
-    with Session(database) as db, db.begin():
-        if db.scalar(select(Order.id).where(Order.id == order_id).with_for_update()) is None:
+    with write_session(database) as db:
+        if db.scalar(select(Order.id).where(Order.id == order_id)) is None:
             raise OrderError('Заказ уже удалён.')
 
         pair = (OrderItem.product_id, OrderItem.size_id)

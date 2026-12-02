@@ -11,7 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload, lazyload
 
 from auth import can_edit_orders, is_customer
-from models import Order, OrderItem, Product, Stock, User
+from models import Order, OrderItem, Product, Stock, User, write_session
 from order_dialogs import Info, size_order
 from orders import CartItem, OrderError, PricesChanged, check_cart_prices, format_price, update_order_items
 
@@ -218,7 +218,7 @@ class OrderInfo(QDialog):
 
         additions = {row: line for row, (items, line) in enumerate(self.product_rows) if not items}
         try:
-            with Session(self.database) as db, db.begin():
+            with write_session(self.database) as db:
                 if user_id != self.original_user_id and not is_customer(db.get(User, user_id)):
                     self.show_error('Клиент больше недоступен. Откройте карточку заново.')
                     return

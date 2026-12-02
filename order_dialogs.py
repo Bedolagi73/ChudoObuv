@@ -54,7 +54,7 @@ class LoginDialog(QDialog):
         try:
             user = find_user(self.database, login)
         except SQLAlchemyError:
-            self.message.setText('Не удалось выполнить вход. Проверьте подключение к базе.')
+            self.message.setText('Не удалось выполнить вход. Проверьте доступ к локальной базе.')
             return
         if user is None:
             self.message.setText('Не удалось найти пользователя по этому логину.')
@@ -323,7 +323,7 @@ class CartDialog(QDialog):
         except OrderError as error:
             self.message.setText(str(error))
         except SQLAlchemyError:
-            self.message.setText('Не удалось сохранить заказ. Проверьте подключение к базе.')
+            self.message.setText('Не удалось сохранить заказ. Проверьте доступ к локальной базе.')
         else:
             self.accept()
 

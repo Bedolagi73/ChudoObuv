@@ -4,5 +4,6 @@ __pycache__/
 *.py[cod]
 .env
 .env.*
-!.env.example
+/chudo_obuv.sqlite3
+/chudo_obuv.sqlite3-*
 *.log

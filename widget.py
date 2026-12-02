@@ -1,16 +1,18 @@
 import sys
 from datetime import date
+from zipfile import BadZipFile
 
 from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabel,
                                QListWidgetItem, QMessageBox, QPushButton, QWidget)
 from ui_form import Ui_Widget
 from PySide6.QtGui import QFont, QIcon, QPixmap, QStandardItem, QStandardItemModel
 from PySide6.QtCore import QSize, QSignalBlocker, Qt, QTimer
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
 from auth import can_manage_orders, is_customer
-from models import engine, Product, Cathegory, Subcathegory, DatabaseConfigError, ENV_FILE, config_error
+from import_data import initialize_database
+from models import DATABASE_FILE, engine, Product, Cathegory, Subcathegory
 from order_dialogs import CartDialog, Info, LoginDialog
 from orders import Orders, add_to_cart, get_prices
 from tovar import BASE_DIR, Tovar
@@ -52,9 +54,6 @@ class Widget(QWidget):
         self.search_timer.setInterval(300)
         self.search_timer.timeout.connect(self.load_tovars)
         self.ui.lineEdit.textChanged.connect(lambda _text: self.search_timer.start())
-        if engine is None:
-            raise DatabaseConfigError(config_error)
-
         self.ui.categoryComboBox.addItem('Все категории', None)
         with Session(engine) as db:
             categories = db.query(Cathegory).order_by(Cathegory.title, Cathegory.id).all()
@@ -213,11 +212,11 @@ class Widget(QWidget):
                     query = query.join(Product.subcathegory).filter(
                         Subcathegory.cathegory_id == category_id
                     )
-                search = self.ui.lineEdit.text().strip()
+                search = self.ui.lineEdit.text().strip().casefold()
                 if search:
                     query = query.filter(or_(
-                        Product.name.icontains(search, autoescape=True),
-                        Product.description.icontains(search, autoescape=True),
+                        func.instr(func.casefold(Product.name), search) > 0,
+                        func.instr(func.casefold(Product.description), search) > 0,
                     ))
                 products = query.order_by(Product.id).all()
                 base_prices = {product.id: product.price for product in products}
@@ -241,13 +240,14 @@ if __name__ == "__main__":
     app = QApplication(sys.argv)
     set_style(app)
     try:
+        initialize_database()
         widget = Widget()
-    except (DatabaseConfigError, SQLAlchemyError) as error:
-        message = str(error) if isinstance(error, DatabaseConfigError) else (
-            'Не удалось подключиться к PostgreSQL. Проверьте сервер, порт, имя базы, '
-            'логин и пароль в DATABASE_URL. Убедитесь, что сервер доступен.'
+    except (OSError, ValueError, BadZipFile, SQLAlchemyError):
+        QMessageBox.critical(
+            None, 'Локальная база данных',
+            'Не удалось открыть или заполнить базу. Проверьте права на запись '
+            f'в папку приложения и наличие таблиц Excel в папке import.\n\nФайл базы: {DATABASE_FILE}',
         )
-        QMessageBox.critical(None, 'Подключение к базе данных', f'{message}\n\nФайл настройки: {ENV_FILE}')
         sys.exit(1)
     widget.show()
     sys.exit(app.exec())

@@ -1,33 +1,34 @@
 # This Python file uses the following encoding: utf-8
-import os
+from contextlib import contextmanager
 from pathlib import Path
 
-from sqlalchemy import create_engine, Column, Integer, String, ForeignKey, Date, Float, Text
-from sqlalchemy.engine import make_url
-from sqlalchemy.exc import ArgumentError
-from sqlalchemy.orm import declarative_base, relationship
-from dotenv import load_dotenv
+from sqlalchemy import create_engine, event, Column, Integer, String, ForeignKey, Date, Float, Text
+from sqlalchemy.engine import URL
+from sqlalchemy.orm import Session, declarative_base, relationship
 
-ENV_FILE = Path(__file__).resolve().with_name('.env')
-load_dotenv(ENV_FILE, override=False, interpolate=False, encoding='utf-8-sig')
+DATABASE_FILE = Path(__file__).resolve().with_name('chudo_obuv.sqlite3')
+engine = create_engine(URL.create('sqlite', database=str(DATABASE_FILE)))
 
 
-class DatabaseConfigError(ValueError):
-    pass
+@event.listens_for(engine, 'connect')
+def configure_sqlite(connection, _record):
+    # SQLAlchemy управляет BEGIN для чтения, записи и создания таблиц.
+    connection.isolation_level = None
+    connection.execute('PRAGMA foreign_keys = ON')
+    connection.create_function('casefold', 1, str.casefold, deterministic=True)
 
 
-engine = None
-config_error = 'Не задана DATABASE_URL. Скопируйте .env.example в .env рядом с models.py и укажите свою базу данных.'
-database_url = os.environ.get('DATABASE_URL', '').strip()
-if database_url:
-    try:
-        url = make_url(database_url)
-        if url.drivername == 'postgresql':
-            url = url.set(drivername='postgresql+psycopg')
-        options = {'connect_timeout': 5} if url.get_backend_name() == 'postgresql' else {}
-        engine = create_engine(url, connect_args=options)
-    except (ArgumentError, ValueError):
-        config_error = 'Некорректная DATABASE_URL. Проверьте формат подключения по образцу .env.example.'
+@event.listens_for(engine, 'begin')
+def begin_sqlite(connection):
+    statement = 'BEGIN IMMEDIATE' if connection.get_execution_options().get('write') else 'BEGIN'
+    connection.exec_driver_sql(statement)
+
+
+@contextmanager
+def write_session(database):
+    # Резервируем запись до чтения текущих остатков или состава заказа.
+    with Session(database.execution_options(write=True)) as db, db.begin():
+        yield db
 
 Base = declarative_base()
 
@@ -94,6 +95,7 @@ class Size(Base):
 
 class Stock(Base):
     __tablename__ = "product_items"
+    __table_args__ = {'sqlite_autoincrement': True}
     id = Column(Integer, primary_key=True, index=True)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
     size_id = Column(Integer, ForeignKey("sizes.id"), nullable=False)
@@ -102,6 +104,7 @@ class Stock(Base):
 
 class OrderItem(Base):
     __tablename__ = "order_items"
+    __table_args__ = {'sqlite_autoincrement': True}
     id = Column(Integer, primary_key=True, index=True)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
     order_id = Column(Integer, ForeignKey("orders.id"), nullable=False)
@@ -113,6 +116,7 @@ class OrderItem(Base):
 
 class Order(Base):
     __tablename__ = "orders"
+    __table_args__ = {'sqlite_autoincrement': True}
     id = Column(Integer, primary_key=True, index=True)
     order_date = Column('date', Date, nullable=False)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
@@ -120,7 +124,5 @@ class Order(Base):
     # состав заказа: строки order_items; каждая строка соответствует одной паре
     items = relationship("OrderItem", back_populates="order", lazy="selectin")
 
-def create():
-    if engine is None:
-        raise DatabaseConfigError(config_error)
-    Base.metadata.create_all(bind=engine)
+def create(bind=engine):
+    Base.metadata.create_all(bind=bind)

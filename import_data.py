@@ -4,9 +4,8 @@ import datetime
 from pathlib import Path
 
 from openpyxl import load_workbook
-from sqlalchemy.orm import Session
 
-from models import (create, engine, Role, User, Cathegory, Subcathegory, Manufacturer,
+from models import (create, engine, write_session, Role, User, Cathegory, Subcathegory, Manufacturer,
                     Size, Product, Stock, Order, OrderItem)
 
 IMPORT_DIR = Path(__file__).resolve().parent / "import"
@@ -14,8 +13,11 @@ IMPORT_DIR = Path(__file__).resolve().parent / "import"
 
 def rows(name):
     """Строки листа без заголовка."""
-    ws = load_workbook(IMPORT_DIR / f"{name}_import.xlsx", data_only=True).active
-    return [r for r in ws.iter_rows(min_row=2, values_only=True) if any(r)]
+    workbook = load_workbook(IMPORT_DIR / f"{name}_import.xlsx", data_only=True, read_only=True)
+    try:
+        return [r for r in workbook.active.iter_rows(min_row=2, values_only=True) if any(r)]
+    finally:
+        workbook.close()
 
 
 def clean(text):
@@ -35,12 +37,11 @@ def to_date(value):
     return datetime.date(1899, 12, 30) + datetime.timedelta(days=int(value))
 
 
-def main():
-    create()
-    with Session(engine) as db:
-        if db.query(Role).first() is not None:
-            print("В базе уже есть данные, загрузка пропущена.")
-            return
+def initialize_database():
+    with write_session(engine) as db:
+        create(db.connection())
+        if db.query(Role.id).first() is not None:
+            return False
 
         refs = {}
 
@@ -89,7 +90,6 @@ def main():
             # «Черные туфли в классическом стиле» и «… — база для деловых образов»
             same = [p for (n, m), p in products.items() if m == key[1] and n.startswith(key[0])]
             if len(same) == 1:
-                print(f"  сопоставлено по началу названия: «{key[0]}» → «{same[0].name}»")
                 return same[0]
             raise ValueError(f"Товар не найден: {key[0]} ({key[1]})")
 
@@ -112,11 +112,14 @@ def main():
                                                     size=ref(Size, size_title(size)),
                                                     price=float(price)))
 
-        db.commit()
+    return True
 
-        for cls in (Role, User, Cathegory, Subcathegory, Manufacturer, Size,
-                    Product, Stock, Order, OrderItem):
-            print(f"{cls.__tablename__}: {db.query(cls).count()}")
+
+def main():
+    if initialize_database():
+        print("Локальная база создана и заполнена из Excel.")
+    else:
+        print("В базе уже есть данные, загрузка пропущена.")
 
 
 if __name__ == "__main__":
