@@ -1,4 +1,5 @@
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
@@ -93,6 +94,16 @@ def take_pairs(db, item):
             break
 
 
+def return_pairs(db, product_id, size_id, quantity):
+    stock_id = db.scalar(select(Stock.id).where(
+        Stock.product_id == product_id, Stock.size_id == size_id, Stock.amount >= 0,
+    ).order_by(Stock.id).limit(1).with_for_update())
+    if stock_id is None:
+        db.add(Stock(product_id=product_id, size_id=size_id, amount=quantity))
+    else:
+        db.execute(update(Stock).where(Stock.id == stock_id).values(amount=Stock.amount + quantity))
+
+
 def check_cart_prices(db, cart, today):
     if not cart:
         return
@@ -115,6 +126,39 @@ def append_order_items(db, order, cart):
         for _ in range(item.quantity):
             order.items.append(OrderItem(product_id=item.product_id, size_id=item.size_id,
                                          price=float(item.unit_price)))
+
+
+def update_order_items(db, order_id, product_rows):
+    current_items = db.scalars(select(OrderItem).options(lazyload('*')).where(
+        OrderItem.order_id == order_id,
+    ).order_by(OrderItem.id).with_for_update()).all()
+    originals = {item.id: (item.product_id, item.size_id, item.price)
+                 for items, _ in product_rows for item in items}
+    if {item.id: (item.product_id, item.size_id, item.price) for item in current_items} != originals:
+        raise OrderError('Состав заказа изменился. Откройте карточку заново.')
+
+    stock_changes = Counter((item.product_id, item.size_id) for item in current_items)
+    lines_by_size = {}
+    for _, line in product_rows:
+        key = line.product_id, line.size_id
+        stock_changes[key] -= line.quantity
+        lines_by_size[key] = line
+
+    for key, quantity in sorted(stock_changes.items()):
+        if quantity > 0:
+            return_pairs(db, *key, quantity)
+        elif quantity < 0:
+            take_pairs(db, replace(lines_by_size[key], quantity=-quantity))
+
+    current_by_id = {item.id: item for item in current_items}
+    for items, line in product_rows:
+        for item in items[:line.quantity]:
+            current_by_id[item.id].size_id = line.size_id
+        for item in items[line.quantity:]:
+            db.delete(current_by_id[item.id])
+        for _ in range(line.quantity - len(items)):
+            db.add(OrderItem(order_id=order_id, product_id=line.product_id, size_id=line.size_id,
+                             price=float(line.unit_price)))
 
 
 def save_order(database, user_id, cart):
@@ -143,13 +187,7 @@ def delete_order(database, order_id):
         lines = db.execute(select(*pair, func.count()).where(OrderItem.order_id == order_id)
                            .group_by(*pair).order_by(*pair)).all()
         for product_id, size_id, quantity in lines:
-            stock_id = db.scalar(select(Stock.id).where(
-                Stock.product_id == product_id, Stock.size_id == size_id, Stock.amount >= 0,
-            ).order_by(Stock.id).limit(1).with_for_update())
-            if stock_id is None:
-                db.add(Stock(product_id=product_id, size_id=size_id, amount=quantity))
-            else:
-                db.execute(update(Stock).where(Stock.id == stock_id).values(amount=Stock.amount + quantity))
+            return_pairs(db, product_id, size_id, quantity)
 
         db.execute(delete(OrderItem).where(OrderItem.order_id == order_id))
         result = db.execute(delete(Order).where(Order.id == order_id))

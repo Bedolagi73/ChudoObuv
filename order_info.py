@@ -1,17 +1,31 @@
+from collections import Counter
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
-from PySide6.QtCore import QDate, Qt
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtUiTools import QUiLoader
-from PySide6.QtWidgets import QDialog, QHeaderView, QInputDialog, QMessageBox, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QHeaderView, QInputDialog, QMessageBox
 from sqlalchemy import select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload, lazyload
 
 from auth import can_edit_orders, is_customer
-from models import Order, OrderItem, Product, User
-from orders import OrderError, PricesChanged, add_to_cart, append_order_items, check_cart_prices, format_price
+from models import Order, OrderItem, Product, Stock, User
+from order_dialogs import Info, size_order
+from orders import CartItem, OrderError, PricesChanged, check_cart_prices, format_price, update_order_items
+
+
+FORM_DIR = Path(__file__).resolve().parent
+
+
+class OrderFormLoader(QUiLoader):
+    def createWidget(self, class_name, parent=None, name=''):
+        if parent is None and class_name == 'QDialog' and name == 'OrderInfo':
+            dialog = self.parent()
+            dialog.setObjectName(name)
+            return dialog
+        return super().createWidget(class_name, parent, name)
 
 
 class OrderInfo(QDialog):
@@ -19,24 +33,15 @@ class OrderInfo(QDialog):
         super().__init__(parent)
         self.database = database
         self.can_edit = False
-        self.additions = {}
-        self.ui = QUiLoader().load(str(Path(__file__).with_name('order_info.ui')), self)
-        self.setWindowTitle(self.ui.windowTitle())
-        self.setWindowModality(Qt.WindowModality.ApplicationModal)
-        self.resize(self.ui.size())
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.ui)
-
-        self.ui.dateEdit.setDateRange(QDate(1, 1, 1), QDate(9999, 12, 31))
+        self.product_rows = []
+        self.form_loader = OrderFormLoader(self)
+        self.ui = self.form_loader.load(str(FORM_DIR / 'order_info.ui'))
+        self.ui.dateEdit.setDateRange(date.min, date.max)
         self.model = QStandardItemModel(self)
         self.model.setHorizontalHeaderLabels(['ID', 'Название', 'Размер', 'Кол-во', 'Цена'])
         self.ui.tblTovars.setModel(self.model)
         self.ui.tblTovars.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.ui.btnAddProduct.clicked.connect(self.choose_product)
-        self.ui.btnBack.clicked.connect(self.reject)
-        self.ui.btnSave.setProperty('primary', True)
         self.ui.btnSave.clicked.connect(self.save)
 
     def show_window(self, order_id, user):
@@ -48,8 +53,10 @@ class OrderInfo(QDialog):
                 users = []
                 if order is not None:
                     items = db.scalars(
-                        select(OrderItem).options(lazyload('*'), joinedload(OrderItem.product),
-                                                  joinedload(OrderItem.size))
+                        select(OrderItem).options(
+                            lazyload('*'), joinedload(OrderItem.size),
+                            joinedload(OrderItem.product).selectinload(Product.stock).joinedload(Stock.size),
+                        )
                         .where(OrderItem.order_id == order_id).order_by(OrderItem.id)
                     ).all()
                     if self.can_edit:
@@ -67,8 +74,6 @@ class OrderInfo(QDialog):
         self.order_id = order.id
         self.original_date = order.order_date
         self.original_user_id = order.user_id
-        self.items = items
-        self.additions.clear()
         self.ui.lblNum.setText(f'Заказ № {order.id}')
         self.ui.dateEdit.setDate(order.order_date)
         self.ui.dateEdit.setReadOnly(not self.can_edit)
@@ -84,33 +89,80 @@ class OrderInfo(QDialog):
         self.ui.btnAddProduct.setVisible(self.can_edit)
         self.ui.btnSave.setVisible(self.can_edit)
         self.ui.statusLabel.hide()
-        self.fill_products()
+        self.fill_products(items)
         self.show()
         if self.can_edit:
             self.ui.dateEdit.setFocus()
 
-    def fill_products(self):
+    def fill_products(self, items):
+        self.model.removeRows(0, self.model.rowCount())
+        self.product_rows.clear()
+        self.ordered_sizes = {}
+        self.reserved = Counter()
         groups = {}
-        for item in self.items:
+        for item in items:
+            self.ordered_sizes.setdefault(item.product_id, {})[item.size_id] = item.size.title
+            self.reserved[item.product_id, item.size_id] += 1
             key = item.product_id, item.size_id, item.price
             groups.setdefault(key, []).append(item)
 
-        rows = []
         for group in groups.values():
             item = group[0]
-            rows.append((item.id, item.product.name, item.size.title, len(group), item.price))
-        for item in self.additions.values():
-            rows.append(('—', item.product_name, item.size, item.quantity, item.unit_price))
+            line = CartItem(item.product_id, item.size_id, item.product.name, item.size.title, item.price, len(group))
+            self.append_product_row(group, item.product, line)
 
-        self.model.removeRows(0, self.model.rowCount())
-        for item_id, name, size, quantity, price in rows:
-            self.model.appendRow([QStandardItem(value) for value in (
-                str(item_id), name, size, str(quantity), format_price(price),
-            )])
+    def append_product_row(self, items, product, line):
+        table = self.ui.tblTovars
+        row = self.model.rowCount()
+        self.product_rows.append((items, line))
+        size_cell = QStandardItem(line.size)
+        quantity_cell = QStandardItem(str(line.quantity))
+        self.model.appendRow([
+            QStandardItem(str(items[0].id) if items else '—'), QStandardItem(line.product_name),
+            size_cell, quantity_cell, QStandardItem(format_price(line.unit_price)),
+        ])
+
+        sizes = self.ordered_sizes.get(line.product_id, {}).copy()
+        sizes[line.size_id] = line.size
+        available = Counter({size_id: self.reserved[line.product_id, size_id] for size_id in sizes})
+        for stock in product.stock:
+            if stock.amount > 0:
+                sizes[stock.size_id] = stock.size.title
+                available[stock.size_id] += stock.amount
+
+        row_form = self.form_loader.load(str(FORM_DIR / 'order_item_editors.ui'), table)
+        size_box = row_form.sizeComboBox
+        size_box.setAccessibleName(f'Размер товара «{line.product_name}»')
+        for size_id, title in sorted(sizes.items(), key=lambda entry: (size_order(entry[1]), entry[0])):
+            size_box.addItem(title, size_id)
+        size_box.setCurrentIndex(size_box.findData(line.size_id))
+        size_box.setEnabled(self.can_edit)
+
+        quantity_box = row_form.quantitySpinBox
+        quantity_box.setAccessibleName(f'Количество товара «{line.product_name}»')
+        quantity_box.setMaximum(max(line.quantity, min(max(available.values()), 2_147_483_647)))
+        quantity_box.setValue(line.quantity)
+        quantity_box.setReadOnly(not self.can_edit)
+
+        def change_size(index):
+            line.size_id = size_box.itemData(index)
+            line.size = size_box.itemText(index)
+            size_cell.setText(line.size)
+
+        def change_quantity(value):
+            line.quantity = value
+            quantity_cell.setText(str(value))
+
+        size_box.currentIndexChanged.connect(change_size)
+        quantity_box.valueChanged.connect(change_quantity)
+        for column, control in ((2, size_box), (3, quantity_box)):
+            table.setIndexWidget(self.model.index(row, column), control)
+        # После вставки виджетами владеет таблица.
+        row_form.deleteLater()
+        row_height = max(size_box.sizeHint().height(), quantity_box.sizeHint().height()) + 1
+        table.setRowHeight(row, max(table.rowHeight(row), row_height))
 
     def choose_product(self):
-        from order_dialogs import Info
-
         if not self.can_edit:
             return
         try:
@@ -126,15 +178,32 @@ class OrderInfo(QDialog):
         choices = {f'{name} (№ {product_id})': product_id for product_id, name in products}
         choice, accepted = QInputDialog.getItem(self, 'Добавить товар', 'Товар', list(choices), 0, False)
         if accepted:
-            info = Info(self.database, self.additions, self)
+            cart = {}
+            for items, line in self.product_rows:
+                if not items:
+                    key = line.product_id, line.size_id
+                    if key in cart:
+                        cart[key].quantity += line.quantity
+                    else:
+                        cart[key] = replace(line)
+            info = Info(self.database, cart, self)
             info.add.connect(lambda product, size, quantity: self.add_product(product, size, quantity, info.price))
             info.show_info(choices[choice], self.editor)
             info.deleteLater()
 
     def add_product(self, product, size, quantity, price):
-        add_to_cart(self.additions, product, size, quantity, price)
         self.ui.statusLabel.hide()
-        self.fill_products()
+        for row, (items, line) in enumerate(self.product_rows):
+            if not items and (line.product_id, line.size_id) == (product.id, size.id):
+                line.unit_price = price
+                self.model.item(row, 4).setText(format_price(price))
+                quantity_box = self.ui.tblTovars.indexWidget(self.model.index(row, 3))
+                new_quantity = line.quantity + quantity
+                quantity_box.setMaximum(max(quantity_box.maximum(), new_quantity))
+                quantity_box.setValue(new_quantity)
+                return
+        line = CartItem(product.id, size.id, product.name, size.title, price, quantity)
+        self.append_product_row((), product, line)
 
     def save(self):
         if not self.can_edit:
@@ -147,13 +216,14 @@ class OrderInfo(QDialog):
             self.ui.cmbxUsers.setFocus()
             return
 
+        additions = {row: line for row, (items, line) in enumerate(self.product_rows) if not items}
         try:
             with Session(self.database) as db, db.begin():
                 if user_id != self.original_user_id and not is_customer(db.get(User, user_id)):
                     self.show_error('Клиент больше недоступен. Откройте карточку заново.')
                     return
 
-                check_cart_prices(db, self.additions, date.today())
+                check_cart_prices(db, additions, date.today())
                 result = db.execute(update(Order).where(
                     Order.id == self.order_id,
                     Order.order_date == self.original_date,
@@ -162,13 +232,11 @@ class OrderInfo(QDialog):
                 if result.rowcount != 1:
                     self.show_error('Заказ изменён или удалён. Откройте карточку заново.')
                     return
-                if self.additions:
-                    order = db.get(Order, self.order_id, options=(lazyload('*'),))
-                    append_order_items(db, order, self.additions)
+                update_order_items(db, self.order_id, self.product_rows)
         except PricesChanged as error:
-            for item in self.additions.values():
-                item.unit_price = error.prices[item.product_id]
-            self.fill_products()
+            for row, line in additions.items():
+                line.unit_price = error.prices[line.product_id]
+                self.model.item(row, 4).setText(format_price(line.unit_price))
             self.show_error(str(error))
             return
         except OrderError as error:

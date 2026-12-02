@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <ui version="4.0">
  <class>OrderInfo</class>
- <widget class="QWidget" name="OrderInfo">
+ <widget class="QDialog" name="OrderInfo">
+  <property name="windowModality"><enum>Qt::WindowModality::ApplicationModal</enum></property>
   <property name="geometry">
    <rect><x>0</x><y>0</y><width>720</width><height>450</height></rect>
   </property>
@@ -82,6 +83,7 @@
      <item>
       <widget class="QPushButton" name="btnSave">
        <property name="text"><string>Сохранить</string></property>
+       <property name="primary" stdset="0"><bool>true</bool></property>
       </widget>
      </item>
     </layout>
@@ -89,5 +91,12 @@
   </layout>
  </widget>
  <resources/>
- <connections/>
+ <connections>
+  <connection>
+   <sender>btnBack</sender>
+   <signal>clicked()</signal>
+   <receiver>OrderInfo</receiver>
+   <slot>reject()</slot>
+  </connection>
+ </connections>
 </ui>
