@@ -11,8 +11,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload, lazyload
 
-from models import Order, Product, Product_tovar, Stock, User
-from order_info import OrderInfo
+from models import Order, OrderItem, Product, Stock, User
 
 
 class OrderError(ValueError):
@@ -51,8 +50,8 @@ def get_prices(db, base_prices, today):
         return {}
     month_start = today.replace(day=1)
     previous_month_start = (month_start - timedelta(days=1)).replace(day=1)
-    rows = db.query(Product_tovar.product_id).join(Order, Product_tovar.order_id == Order.id)
-    rows = rows.filter(Product_tovar.product_id.in_(base_prices),
+    rows = db.query(OrderItem.product_id).join(Order, OrderItem.order_id == Order.id)
+    rows = rows.filter(OrderItem.product_id.in_(base_prices),
                        Order.order_date >= previous_month_start,
                        Order.order_date < month_start).distinct()
     ordered = {row.product_id for row in rows}
@@ -94,6 +93,30 @@ def take_pairs(db, item):
             break
 
 
+def check_cart_prices(db, cart, today):
+    if not cart:
+        return
+    product_ids = {item.product_id for item in cart.values()}
+    rows = db.query(Product.id, Product.price).filter(Product.id.in_(product_ids)).all()
+    base_prices = {row.id: row.price for row in rows}
+    if len(product_ids) != len(base_prices):
+        raise OrderError('Один из товаров больше недоступен. Удалите его из заказа.')
+    prices = get_prices(db, base_prices, today)
+    if any(prices[item.product_id] != item.unit_price for item in cart.values()):
+        raise PricesChanged(prices)
+
+
+def append_order_items(db, order, cart):
+    # Блокируем остатки в одном порядке, даже если покупатели добавили их в разном порядке.
+    for key in sorted(cart):
+        take_pairs(db, cart[key])
+    for item in cart.values():
+        # Одна строка order_items соответствует одной паре.
+        for _ in range(item.quantity):
+            order.items.append(OrderItem(product_id=item.product_id, size_id=item.size_id,
+                                         price=float(item.unit_price)))
+
+
 def save_order(database, user_id, cart):
     if not cart or any(line.quantity < 1 for line in cart.values()):
         raise OrderError('Добавьте хотя бы одну пару в заказ.')
@@ -101,27 +124,10 @@ def save_order(database, user_id, cart):
     with Session(database) as db:
         if db.get(User, user_id) is None:
             raise OrderError('Пользователь больше недоступен. Войдите снова.')
-        product_ids = {item.product_id for item in cart.values()}
-        rows = db.query(Product.id, Product.price).filter(Product.id.in_(product_ids)).all()
-        base_prices = {row.id: row.price for row in rows}
-        if len(product_ids) != len(base_prices):
-            raise OrderError('Один из товаров больше недоступен. Удалите его из заказа.')
-        prices = get_prices(db, base_prices, today)
-        for item in cart.values():
-            if prices[item.product_id] != item.unit_price:
-                raise PricesChanged(prices)
-
-        # Блокируем остатки в одном порядке, даже если покупатели добавили их в разном порядке.
-        for key in sorted(cart):
-            take_pairs(db, cart[key])
+        check_cart_prices(db, cart, today)
         order = Order(order_date=today, user_id=user_id)
+        append_order_items(db, order, cart)
         db.add(order)
-        for item in cart.values():
-            # Одна строка order_items соответствует одной паре.
-            for _ in range(item.quantity):
-                order.items.append(Product_tovar(
-                    product_id=item.product_id, size_id=item.size_id, price=float(item.unit_price)
-                ))
         db.flush()
         order_id = order.id
         db.commit()
@@ -133,8 +139,8 @@ def delete_order(database, order_id):
         if db.scalar(select(Order.id).where(Order.id == order_id).with_for_update()) is None:
             raise OrderError('Заказ уже удалён.')
 
-        pair = (Product_tovar.product_id, Product_tovar.size_id)
-        lines = db.execute(select(*pair, func.count()).where(Product_tovar.order_id == order_id)
+        pair = (OrderItem.product_id, OrderItem.size_id)
+        lines = db.execute(select(*pair, func.count()).where(OrderItem.order_id == order_id)
                            .group_by(*pair).order_by(*pair)).all()
         for product_id, size_id, quantity in lines:
             stock_id = db.scalar(select(Stock.id).where(
@@ -145,7 +151,7 @@ def delete_order(database, order_id):
             else:
                 db.execute(update(Stock).where(Stock.id == stock_id).values(amount=Stock.amount + quantity))
 
-        db.execute(delete(Product_tovar).where(Product_tovar.order_id == order_id))
+        db.execute(delete(OrderItem).where(OrderItem.order_id == order_id))
         result = db.execute(delete(Order).where(Order.id == order_id))
         if result.rowcount != 1:
             raise OrderError('Заказ уже удалён.')
@@ -203,12 +209,19 @@ class Orders(QDialog):
             ])
 
     def order_clicked(self, index):
+        from order_info import OrderInfo
+
         order = index.siblingAtColumn(0).data(256)
         if order is None:
             return
         if self.order_window is None:
-            self.order_window = OrderInfo(self)
-        self.order_window.show_window(order)
+            self.order_window = OrderInfo(self.database, self)
+            self.order_window.accepted.connect(self.order_updated)
+        self.order_window.show_window(order.id, self.user)
+
+    def order_updated(self):
+        self.changed = True
+        self.load_orders()
 
     def add_order(self):
         from order_dialogs import NewOrderDialog

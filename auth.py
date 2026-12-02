@@ -15,6 +15,10 @@ def can_manage_orders(user):
     return role_name(user) in {'администратор', 'менеджер'}
 
 
+def can_edit_orders(user):
+    return role_name(user) == 'администратор'
+
+
 def find_user(database, login):
     with Session(database) as db:
         users = db.query(User).filter(User.user_login == login).limit(2).all()

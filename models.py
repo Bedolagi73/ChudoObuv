@@ -40,6 +40,7 @@ class User(Base):
     user_login = Column('login', String, nullable=False)
     role_id = Column(Integer, ForeignKey("roles.id"), nullable=False)
     role = relationship("Role", back_populates="users", lazy="joined")
+    orders = relationship("Order", back_populates="user", passive_deletes="all")
 
     def __str__(self):
         return ' '.join(part for part in (self.surname, self.name, self.patronymic) if part)
@@ -65,6 +66,7 @@ class Product(Base):
     manufacturer = relationship("Manufacturer", lazy="joined")
     # остатки по размерам: строки product_items (размер + количество)
     stock = relationship("Stock", lazy="selectin")
+    order_items = relationship("OrderItem", back_populates="product", passive_deletes="all")
 
 class Cathegory(Base):
     __tablename__ = "categories"
@@ -98,14 +100,15 @@ class Stock(Base):
     amount = Column(Integer, nullable=False)
     size = relationship("Size", lazy="joined")
 
-class Product_tovar(Base):
+class OrderItem(Base):
     __tablename__ = "order_items"
     id = Column(Integer, primary_key=True, index=True)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
     order_id = Column(Integer, ForeignKey("orders.id"), nullable=False)
     size_id = Column(Integer, ForeignKey("sizes.id"), nullable=False)
     price = Column(Float, nullable=False)
-    product = relationship("Product", lazy="joined")
+    order = relationship("Order", back_populates="items")
+    product = relationship("Product", back_populates="order_items", lazy="joined")
     size = relationship("Size", lazy="joined")
 
 class Order(Base):
@@ -113,9 +116,9 @@ class Order(Base):
     id = Column(Integer, primary_key=True, index=True)
     order_date = Column('date', Date, nullable=False)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    user = relationship("User", lazy="joined")
+    user = relationship("User", back_populates="orders", lazy="joined")
     # состав заказа: строки order_items; каждая строка соответствует одной паре
-    items = relationship("Product_tovar", lazy="selectin")
+    items = relationship("OrderItem", back_populates="order", lazy="selectin")
 
 def create():
     if engine is None:

@@ -18,7 +18,7 @@ QWidget#productCard[lowStock="true"] {
     background-color: #FF8080;
 }
 
-QListWidget, QListView#listOrder, QTableWidget, QTableView#tblOrders, QScrollArea {
+QListWidget, QListView#listOrder, QTableWidget, QTableView#tblOrders, QTableView#tblTovars, QScrollArea {
     background-color: #FFFFFF;
     border: 1px solid #9AB4AD;
     selection-background-color: #70B2AF;
@@ -35,7 +35,7 @@ QHeaderView::section {
     padding: 5px;
 }
 
-QLineEdit, QComboBox, QSpinBox {
+QLineEdit, QComboBox, QSpinBox, QDateEdit {
     min-height: 26px;
     padding: 2px 6px;
     background-color: #FFFFFF;
@@ -44,7 +44,7 @@ QLineEdit, QComboBox, QSpinBox {
     border-radius: 4px;
 }
 
-QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QPushButton:focus {
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDateEdit:focus, QPushButton:focus {
     border: 2px solid #365E53;
 }
 

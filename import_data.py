@@ -7,7 +7,7 @@ from openpyxl import load_workbook
 from sqlalchemy.orm import Session
 
 from models import (create, engine, Role, User, Cathegory, Subcathegory, Manufacturer,
-                    Size, Product, Stock, Order, Product_tovar)
+                    Size, Product, Stock, Order, OrderItem)
 
 IMPORT_DIR = Path(__file__).resolve().parent / "import"
 
@@ -108,14 +108,14 @@ def main():
                 db.add(orders[code])
             # в order_items нет колонки количества: одна строка на каждую пару
             for _ in range(int(count)):
-                orders[code].items.append(Product_tovar(product=find_product(name, manuf),
-                                                        size=ref(Size, size_title(size)),
-                                                        price=float(price)))
+                orders[code].items.append(OrderItem(product=find_product(name, manuf),
+                                                    size=ref(Size, size_title(size)),
+                                                    price=float(price)))
 
         db.commit()
 
         for cls in (Role, User, Cathegory, Subcathegory, Manufacturer, Size,
-                    Product, Stock, Order, Product_tovar):
+                    Product, Stock, Order, OrderItem):
             print(f"{cls.__tablename__}: {db.query(cls).count()}")
 
 
