@@ -196,10 +196,11 @@ def delete_order(database, order_id):
 
 
 class Orders(QDialog):
-    def __init__(self, database, user, parent=None):
+    def __init__(self, database, user, parent=None, *, product_picker):
         super().__init__(parent)
         self.database = database
         self.user = user
+        self.product_picker = product_picker
         self.changed = False
         self.order_window = None
 
@@ -253,7 +254,7 @@ class Orders(QDialog):
         if order is None:
             return
         if self.order_window is None:
-            self.order_window = OrderInfo(self.database, self)
+            self.order_window = OrderInfo(self.database, self, product_picker=self.product_picker)
             self.order_window.accepted.connect(self.order_updated)
         self.order_window.show_window(order.id, self.user)
 

@@ -2,7 +2,7 @@ import sys
 from datetime import date
 
 from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabel,
-                               QListWidgetItem, QMessageBox, QPushButton, QWidget)
+                               QListWidgetItem, QMessageBox, QPushButton, QVBoxLayout, QWidget)
 from ui_form import Ui_Widget
 from PySide6.QtGui import QFont, QIcon, QPixmap, QStandardItem, QStandardItemModel
 from PySide6.QtCore import QSize, QSignalBlocker, Qt, QTimer
@@ -29,11 +29,12 @@ def set_style(app):
 
 
 class Widget(QWidget):
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, user=None, on_product_selected=None):
         super().__init__(parent)
         self.ui = Ui_Widget()
         self.ui.setupUi(self)
-        self.user = None
+        self.user = user
+        self.on_product_selected = on_product_selected
         self.cart = {}
         self.info_window = None
         self.orders_window = None
@@ -91,7 +92,7 @@ class Widget(QWidget):
         self.ui.ordersButton.clicked.connect(self.show_orders)
         self.ui.gridLayout.addWidget(bar, 0, 0, 1, 2)
 
-        self.open_button = QPushButton('Открыть товар')
+        self.open_button = QPushButton('Выбрать товар' if self.on_product_selected else 'Открыть товар')
         self.open_button.clicked.connect(self.show_selected)
         order_index = self.ui.controlsLayout.indexOf(self.ui.orderLabel)
         self.ui.controlsLayout.insertWidget(order_index, self.open_button)
@@ -104,15 +105,17 @@ class Widget(QWidget):
 
     def update_buttons(self):
         logged_in = self.user is not None
-        customer = is_customer(self.user)
+        selecting_product = self.on_product_selected is not None
+        customer = not selecting_product and is_customer(self.user)
         self.account.setText(str(self.user) if logged_in else 'Гость')
         self.login_button.setText('Выйти' if logged_in else 'Войти')
+        self.login_button.setVisible(not selecting_product)
         self.ui.controlsFrame.setEnabled(logged_in)
         self.cart_button.setText(f'Оформить заказ ({sum(line.quantity for line in self.cart.values())})')
         self.cart_button.setVisible(customer)
         self.ui.orderLabel.setVisible(customer)
         self.ui.listOrder.setVisible(customer)
-        self.ui.ordersButton.setVisible(can_manage_orders(self.user))
+        self.ui.ordersButton.setVisible(not selecting_product and can_manage_orders(self.user))
         self.open_button.setEnabled(self.ui.listWidget.currentItem() is not None)
 
     def change_user(self):
@@ -145,14 +148,18 @@ class Widget(QWidget):
     def show_info(self, item):
         if item is None:
             return
+        tovar = self.ui.listWidget.itemWidget(item)
+        if tovar is None:
+            return
+        if self.on_product_selected is not None:
+            self.on_product_selected(tovar.tovar, item.data(Qt.ItemDataRole.UserRole))
+            return
         # Окно создаём при первом открытии карточки.
         if self.info_window is None:
             self.info_window = Info(engine, self.cart, self)
             self.info_window.add.connect(self.add_tovar)
             self.info_window.missing.connect(self.load_tovars)
-        tovar = self.ui.listWidget.itemWidget(item)
-        if tovar:
-            self.info_window.show_info(tovar.tovar.id, self.user, allow_order=is_customer(self.user))
+        self.info_window.show_info(tovar.tovar.id, self.user, allow_order=is_customer(self.user))
 
     showInfo = show_info
 
@@ -190,13 +197,34 @@ class Widget(QWidget):
         if not can_manage_orders(self.user):
             return
         if self.orders_window is None:
-            self.orders_window = Orders(engine, self.user, self)
+            self.orders_window = Orders(engine, self.user, self, product_picker=self.select_order_product)
             self.orders_window.setWindowModality(Qt.WindowModality.WindowModal)
             self.orders_window.finished.connect(self.orders_closed)
         else:
             self.orders_window.user = self.user
             self.orders_window.load_orders()
         self.orders_window.show()
+
+    def select_order_product(self, parent):
+        dialog = QDialog(parent)
+        try:
+            selected = None
+
+            def select_product(product, price):
+                nonlocal selected
+                selected = product, price
+                dialog.accept()
+
+            catalog = Widget(dialog, user=self.user, on_product_selected=select_product)
+            dialog.setWindowTitle('Выбор товара для заказа')
+            dialog.resize(catalog.size())
+            layout = QVBoxLayout(dialog)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.addWidget(catalog)
+            if dialog.exec() == QDialog.DialogCode.Accepted:
+                return selected
+        finally:
+            dialog.deleteLater()
 
     def orders_closed(self):
         if self.orders_window.changed:
@@ -234,7 +262,9 @@ class Widget(QWidget):
         for product in products:
             item = QListWidgetItem(self.ui.listWidget)
             item.setSizeHint(QSize(0, 125))
-            self.ui.listWidget.setItemWidget(item, Tovar(product, prices[product.id]))
+            price = prices[product.id]
+            item.setData(Qt.ItemDataRole.UserRole, price)
+            self.ui.listWidget.setItemWidget(item, Tovar(product, price))
 
 
 if __name__ == "__main__":

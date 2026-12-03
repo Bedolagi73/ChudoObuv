@@ -1,18 +1,17 @@
 from collections import Counter
-from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtUiTools import QUiLoader
-from PySide6.QtWidgets import QDialog, QHeaderView, QInputDialog, QMessageBox
+from PySide6.QtWidgets import QDialog, QHeaderView, QMessageBox
 from sqlalchemy import select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload, lazyload
 
 from auth import can_edit_orders, is_customer
 from models import Order, OrderItem, Product, Stock, User
-from order_dialogs import Info, size_order
+from order_dialogs import size_order
 from orders import CartItem, OrderError, PricesChanged, check_cart_prices, format_price, update_order_items
 
 
@@ -29,9 +28,10 @@ class OrderFormLoader(QUiLoader):
 
 
 class OrderInfo(QDialog):
-    def __init__(self, database, parent=None):
+    def __init__(self, database, parent=None, *, product_picker):
         super().__init__(parent)
         self.database = database
+        self.product_picker = product_picker
         self.can_edit = False
         self.product_rows = []
         self.form_loader = OrderFormLoader(self)
@@ -45,7 +45,6 @@ class OrderInfo(QDialog):
         self.ui.btnSave.clicked.connect(self.save)
 
     def show_window(self, order_id, user):
-        self.editor = user
         self.can_edit = can_edit_orders(user)
         try:
             with Session(self.database) as db:
@@ -166,30 +165,32 @@ class OrderInfo(QDialog):
         if not self.can_edit:
             return
         try:
-            with Session(self.database) as db:
-                products = db.execute(select(Product.id, Product.name).order_by(Product.name, Product.id)).all()
+            selection = self.product_picker(self)
         except SQLAlchemyError:
             self.show_error('Не удалось загрузить список товаров.')
             return
-        if not products:
-            self.show_error('В каталоге пока нет товаров.')
+        if selection is None:
             return
 
-        choices = {f'{name} (№ {product_id})': product_id for product_id, name in products}
-        choice, accepted = QInputDialog.getItem(self, 'Добавить товар', 'Товар', list(choices), 0, False)
-        if accepted:
-            cart = {}
-            for items, line in self.product_rows:
-                if not items:
-                    key = line.product_id, line.size_id
-                    if key in cart:
-                        cart[key].quantity += line.quantity
-                    else:
-                        cart[key] = replace(line)
-            info = Info(self.database, cart, self)
-            info.add.connect(lambda product, size, quantity: self.add_product(product, size, quantity, info.price))
-            info.show_info(choices[choice], self.editor)
-            info.deleteLater()
+        product, price = selection
+        sizes = {}
+        available = Counter()
+        for stock in product.stock:
+            sizes[stock.size_id] = stock.size
+            available[stock.size_id] += max(stock.amount, 0)
+        for items, line in self.product_rows:
+            if line.product_id == product.id:
+                for item in items:
+                    sizes[item.size_id] = item.size
+                    available[item.size_id] += 1
+                available[line.size_id] -= line.quantity
+
+        size = min((size for size in sizes.values() if available[size.id] > 0),
+                   key=lambda size: (size_order(size.title), size.id), default=None)
+        if size is None:
+            self.show_error(f'«{product.name}»: нет доступных пар для добавления.')
+            return
+        self.add_product(product, size, 1, price)
 
     def add_product(self, product, size, quantity, price):
         self.ui.statusLabel.hide()
