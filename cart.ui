@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>CartDialog</class>
+ <widget class="QDialog" name="CartDialog">
+  <property name="geometry"><rect><x>0</x><y>0</y><width>720</width><height>420</height></rect></property>
+  <property name="windowTitle"><string>Оформление заказа</string></property>
+  <property name="newOrderTitle" stdset="0"><string>Новый заказ</string></property>
+  <property name="newOrderSize" stdset="0"><size><width>720</width><height>620</height></size></property>
+  <layout class="QVBoxLayout" name="mainLayout">
+   <item>
+    <widget class="QWidget" name="catalogControls">
+     <layout class="QVBoxLayout" name="catalogLayout">
+      <property name="leftMargin"><number>0</number></property>
+      <property name="topMargin"><number>0</number></property>
+      <property name="rightMargin"><number>0</number></property>
+      <property name="bottomMargin"><number>0</number></property>
+      <item>
+       <layout class="QFormLayout" name="orderFields">
+        <item row="0" column="0">
+         <widget class="QLabel" name="customerLabel">
+          <property name="text"><string>&amp;Клиент</string></property>
+          <property name="buddy"><cstring>customer</cstring></property>
+         </widget>
+        </item>
+        <item row="0" column="1">
+         <widget class="QComboBox" name="customer">
+          <item><property name="text"><string>Выберите клиента</string></property></item>
+         </widget>
+        </item>
+        <item row="1" column="0">
+         <widget class="QLabel" name="searchLabel">
+          <property name="text"><string>&amp;Поиск по названию</string></property>
+          <property name="buddy"><cstring>search</cstring></property>
+         </widget>
+        </item>
+        <item row="1" column="1">
+         <widget class="QLineEdit" name="search">
+          <property name="clearButtonEnabled"><bool>true</bool></property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QListWidget" name="catalog">
+        <property name="accessibleName"><string>Каталог товаров</string></property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="openProduct">
+        <property name="text"><string>Открыть товар</string></property>
+        <property name="autoDefault"><bool>false</bool></property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QTableWidget" name="table">
+     <property name="accessibleName"><string>Позиции заказа</string></property>
+     <property name="selectionBehavior"><enum>QAbstractItemView::SelectionBehavior::SelectRows</enum></property>
+     <property name="selectionMode"><enum>QAbstractItemView::SelectionMode::SingleSelection</enum></property>
+     <property name="editTriggers"><set>QAbstractItemView::EditTrigger::NoEditTriggers</set></property>
+     <attribute name="verticalHeaderVisible"><bool>false</bool></attribute>
+     <column><property name="text"><string>Товар</string></property></column>
+     <column><property name="text"><string>Размер</string></property></column>
+     <column><property name="text"><string>Пар</string></property></column>
+     <column><property name="text"><string>Цена</string></property></column>
+     <column><property name="text"><string>Сумма</string></property></column>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="summary">
+     <item><widget class="QPushButton" name="removeItem"><property name="text"><string>Удалить позицию</string></property></widget></item>
+     <item>
+      <spacer name="summarySpacer">
+       <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+      </spacer>
+     </item>
+     <item>
+      <widget class="QLabel" name="total">
+       <property name="textFormat"><enum>Qt::TextFormat::PlainText</enum></property>
+       <property name="wordWrap"><bool>true</bool></property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <widget class="QLabel" name="message">
+     <property name="textFormat"><enum>Qt::TextFormat::PlainText</enum></property>
+     <property name="wordWrap"><bool>true</bool></property>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="actions">
+     <item>
+      <spacer name="actionsSpacer">
+       <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+      </spacer>
+     </item>
+     <item>
+      <widget class="QPushButton" name="confirm">
+       <property name="text"><string>Подтвердить заказ</string></property>
+       <property name="autoDefault"><bool>false</bool></property>
+       <property name="primary" stdset="0"><bool>true</bool></property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="cancel">
+       <property name="text"><string>Продолжить покупки</string></property>
+       <property name="newOrderText" stdset="0"><string>Отмена</string></property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+  </layout>
+ </widget>
+ <tabstops>
+  <tabstop>customer</tabstop><tabstop>search</tabstop><tabstop>catalog</tabstop><tabstop>openProduct</tabstop>
+  <tabstop>table</tabstop><tabstop>removeItem</tabstop><tabstop>confirm</tabstop><tabstop>cancel</tabstop>
+ </tabstops>
+ <resources/>
+ <connections>
+  <connection><sender>cancel</sender><signal>clicked()</signal><receiver>CartDialog</receiver><slot>reject()</slot></connection>
+ </connections>
+</ui>

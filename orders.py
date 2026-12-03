@@ -2,17 +2,15 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
-from pathlib import Path
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction, QKeySequence, QStandardItem, QStandardItemModel
-from PySide6.QtUiTools import QUiLoader
-from PySide6.QtWidgets import QDialog, QHeaderView, QMenu, QMessageBox, QVBoxLayout
+from PySide6.QtGui import QStandardItem, QStandardItemModel
+from PySide6.QtWidgets import QDialog, QHeaderView, QMessageBox
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload, lazyload
 
 from models import Order, OrderItem, Product, Stock, User
+from ui_loader import load_form
 
 
 class OrderError(ValueError):
@@ -204,29 +202,18 @@ class Orders(QDialog):
         self.changed = False
         self.order_window = None
 
-        self.ui = QUiLoader().load(str(Path(__file__).with_name('orders.ui')), self)
-        self.setWindowTitle(self.ui.windowTitle())
-        self.resize(self.ui.size())
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.ui)
-        self.ui.btnBack.clicked.connect(self.reject)
-        self.ui.btnAddOrder.setProperty('primary', True)
+        self.ui = load_form(self, 'orders.ui')
         self.ui.btnAddOrder.clicked.connect(self.add_order)
 
         self.model = QStandardItemModel(self)
-        self.model.setHorizontalHeaderLabels(['ID', 'Дата', 'ФИО клиента'])
         self.table = self.ui.tblOrders
+        self.model.setHorizontalHeaderLabels(self.table.property('columnHeaders'))
         self.table.setModel(self.model)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.clicked.connect(self.order_clicked)
 
-        self.remove_action = QAction('Удалить заказ', self.table)
-        self.remove_action.setShortcut(QKeySequence('Delete'))
-        self.remove_action.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-        self.remove_action.triggered.connect(self.remove_order)
-        self.table.addAction(self.remove_action)
-        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.ui.removeOrderAction.triggered.connect(self.remove_order)
+        self.table.addAction(self.ui.removeOrderAction)
         self.table.customContextMenuRequested.connect(self.show_order_menu)
         self.load_orders()
 
@@ -280,9 +267,7 @@ class Orders(QDialog):
         index = self.table.indexAt(point)
         if index.isValid():
             self.table.selectRow(index.row())
-            menu = QMenu()
-            menu.addAction(self.remove_action)
-            menu.exec(self.table.viewport().mapToGlobal(point))
+            self.ui.orderMenu.exec(self.table.viewport().mapToGlobal(point))
 
     def remove_order(self):
         rows = self.table.selectionModel().selectedRows()

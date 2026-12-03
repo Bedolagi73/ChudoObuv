@@ -1,10 +1,10 @@
 from pathlib import Path
 
-from PySide6.QtUiTools import QUiLoader
-from PySide6.QtWidgets import QWidget, QVBoxLayout
+from PySide6.QtWidgets import QWidget
 from PySide6.QtGui import QPixmap
 from PySide6.QtCore import Qt
 from orders import format_price
+from ui_loader import load_form
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -22,16 +22,9 @@ class Tovar(QWidget):
     def __init__(self, tovar, price, parent=None):
         super().__init__(parent)
         self.tovar = tovar
-        # загружаем UI
-        loader = QUiLoader()
-        self.ui = loader.load(str(BASE_DIR / "tovar.ui"), self)
-        # компоновщик: форма растягивается вместе со строкой списка
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(3, 3, 3, 3)
-        layout.addWidget(self.ui)
+        self.ui = load_form(self, 'tovar.ui')
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.ui.setObjectName('productCard')
-        self.ui.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.ui.productCard.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
 
         # заполняем поля формы
         self.ui.label_2.setText(f'{tovar.manufacturer.title} | {tovar.name}')
@@ -39,7 +32,7 @@ class Tovar(QWidget):
         self.ui.label_3.setText(f'Категория: {tovar.subcathegory.cathegory.title} / {tovar.subcathegory.title}')
         # количество — сумма остатков по всем размерам
         amount = sum(s.amount or 0 for s in tovar.stock)
-        self.ui.setProperty('lowStock', amount <= 3)
+        self.ui.productCard.setProperty('lowStock', amount <= 3)
         self.ui.label_4.setText(f'Количество на складе: {amount}')
         self.ui.label_5.setText(f'Состав: {tovar.composition}')
         self.ui.label_6.setText(format_price(price))

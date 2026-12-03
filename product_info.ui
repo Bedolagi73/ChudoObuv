@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>ProductInfo</class>
+ <widget class="QDialog" name="ProductInfo">
+  <property name="geometry"><rect><x>0</x><y>0</y><width>640</width><height>485</height></rect></property>
+  <property name="windowTitle"><string>Карточка товара</string></property>
+  <layout class="QVBoxLayout" name="mainLayout" stretch="1,0,0,0">
+   <property name="spacing"><number>12</number></property>
+   <item>
+    <widget class="QScrollArea" name="detailsScroll">
+     <property name="widgetResizable"><bool>true</bool></property>
+     <widget class="QWidget" name="infoPanel">
+      <layout class="QHBoxLayout" name="overview" stretch="0,1">
+       <item alignment="Qt::AlignTop">
+        <widget class="QLabel" name="productPhoto">
+         <property name="minimumSize"><size><width>144</width><height>144</height></size></property>
+         <property name="maximumSize"><size><width>144</width><height>144</height></size></property>
+         <property name="alignment"><set>Qt::AlignmentFlag::AlignCenter</set></property>
+         <property name="textFormat"><enum>Qt::TextFormat::PlainText</enum></property>
+         <property name="wordWrap"><bool>true</bool></property>
+        </widget>
+       </item>
+       <item>
+        <layout class="QFormLayout" name="fields">
+         <property name="rowWrapPolicy"><enum>QFormLayout::RowWrapPolicy::WrapLongRows</enum></property>
+         <property name="formAlignment"><set>Qt::AlignmentFlag::AlignTop|Qt::AlignmentFlag::AlignLeft</set></property>
+         <item row="0" column="0"><widget class="QLabel" name="nameLabel"><property name="text"><string>Наименование</string></property></widget></item>
+         <item row="0" column="1">
+          <widget class="QLabel" name="productName">
+           <property name="textFormat"><enum>Qt::TextFormat::PlainText</enum></property>
+           <property name="wordWrap"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item row="1" column="0"><widget class="QLabel" name="manufacturerLabel"><property name="text"><string>Производство</string></property></widget></item>
+         <item row="1" column="1">
+          <widget class="QLabel" name="manufacturer">
+           <property name="textFormat"><enum>Qt::TextFormat::PlainText</enum></property>
+           <property name="wordWrap"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item row="2" column="0"><widget class="QLabel" name="categoryLabel"><property name="text"><string>Категория</string></property></widget></item>
+         <item row="2" column="1">
+          <widget class="QLabel" name="category">
+           <property name="textFormat"><enum>Qt::TextFormat::PlainText</enum></property>
+           <property name="wordWrap"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item row="3" column="0"><widget class="QLabel" name="priceLabel"><property name="text"><string>Цена со скидкой</string></property></widget></item>
+         <item row="3" column="1">
+          <widget class="QLabel" name="priceValue">
+           <property name="textFormat"><enum>Qt::TextFormat::PlainText</enum></property>
+           <property name="wordWrap"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item row="4" column="0"><widget class="QLabel" name="compositionLabel"><property name="text"><string>Состав</string></property></widget></item>
+         <item row="4" column="1">
+          <widget class="QLabel" name="composition">
+           <property name="textFormat"><enum>Qt::TextFormat::PlainText</enum></property>
+           <property name="wordWrap"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item row="5" column="0"><widget class="QLabel" name="descriptionLabel"><property name="text"><string>Описание</string></property></widget></item>
+         <item row="5" column="1">
+          <widget class="QLabel" name="description">
+           <property name="textFormat"><enum>Qt::TextFormat::PlainText</enum></property>
+           <property name="wordWrap"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item row="6" column="0"><widget class="QLabel" name="sizeRangeLabel"><property name="text"><string>Размерный ряд</string></property></widget></item>
+         <item row="6" column="1">
+          <widget class="QLabel" name="sizeRange">
+           <property name="textFormat"><enum>Qt::TextFormat::PlainText</enum></property>
+           <property name="wordWrap"><bool>true</bool></property>
+          </widget>
+         </item>
+        </layout>
+       </item>
+      </layout>
+     </widget>
+    </widget>
+   </item>
+   <item>
+    <layout class="QFormLayout" name="selection">
+     <item row="0" column="0">
+      <widget class="QLabel" name="sizeLabel">
+       <property name="text"><string>Доступные &amp;размеры</string></property>
+       <property name="buddy"><cstring>sizeComboBox</cstring></property>
+      </widget>
+     </item>
+     <item row="0" column="1"><widget class="QComboBox" name="sizeComboBox"/></item>
+     <item row="1" column="0">
+      <widget class="QLabel" name="quantityLabel">
+       <property name="text"><string>&amp;Количество пар</string></property>
+       <property name="buddy"><cstring>quantity</cstring></property>
+      </widget>
+     </item>
+     <item row="1" column="1"><widget class="QSpinBox" name="quantity"/></item>
+    </layout>
+   </item>
+   <item>
+    <widget class="QLabel" name="notice">
+     <property name="textFormat"><enum>Qt::TextFormat::PlainText</enum></property>
+     <property name="wordWrap"><bool>true</bool></property>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="actions">
+     <item>
+      <spacer name="actionsSpacer">
+       <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+      </spacer>
+     </item>
+     <item>
+      <widget class="QPushButton" name="addProduct">
+       <property name="text"><string>Добавить в заказ</string></property>
+       <property name="default"><bool>true</bool></property>
+       <property name="primary" stdset="0"><bool>true</bool></property>
+      </widget>
+     </item>
+     <item><widget class="QPushButton" name="closeButton"><property name="text"><string>Закрыть</string></property></widget></item>
+    </layout>
+   </item>
+  </layout>
+ </widget>
+ <tabstops><tabstop>sizeComboBox</tabstop><tabstop>quantity</tabstop><tabstop>addProduct</tabstop><tabstop>closeButton</tabstop></tabstops>
+ <resources/>
+ <connections>
+  <connection><sender>closeButton</sender><signal>clicked()</signal><receiver>ProductInfo</receiver><slot>reject()</slot></connection>
+ </connections>
+</ui>

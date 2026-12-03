@@ -13,18 +13,10 @@ from auth import can_edit_orders, is_customer
 from models import Order, OrderItem, Product, Stock, User
 from order_dialogs import size_order
 from orders import CartItem, OrderError, PricesChanged, check_cart_prices, format_price, update_order_items
+from ui_loader import load_form
 
 
 FORM_DIR = Path(__file__).resolve().parent
-
-
-class OrderFormLoader(QUiLoader):
-    def createWidget(self, class_name, parent=None, name=''):
-        if parent is None and class_name == 'QDialog' and name == 'OrderInfo':
-            dialog = self.parent()
-            dialog.setObjectName(name)
-            return dialog
-        return super().createWidget(class_name, parent, name)
 
 
 class OrderInfo(QDialog):
@@ -34,11 +26,11 @@ class OrderInfo(QDialog):
         self.product_picker = product_picker
         self.can_edit = False
         self.product_rows = []
-        self.form_loader = OrderFormLoader(self)
-        self.ui = self.form_loader.load(str(FORM_DIR / 'order_info.ui'))
+        self.editor_loader = QUiLoader(self)
+        self.ui = load_form(self, 'order_info.ui')
         self.ui.dateEdit.setDateRange(date.min, date.max)
         self.model = QStandardItemModel(self)
-        self.model.setHorizontalHeaderLabels(['ID', 'Название', 'Размер', 'Кол-во', 'Цена'])
+        self.model.setHorizontalHeaderLabels(self.ui.tblTovars.property('columnHeaders'))
         self.ui.tblTovars.setModel(self.model)
         self.ui.tblTovars.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.ui.btnAddProduct.clicked.connect(self.choose_product)
@@ -129,7 +121,7 @@ class OrderInfo(QDialog):
                 sizes[stock.size_id] = stock.size.title
                 available[stock.size_id] += stock.amount
 
-        row_form = self.form_loader.load(str(FORM_DIR / 'order_item_editors.ui'), table)
+        row_form = self.editor_loader.load(str(FORM_DIR / 'order_item_editors.ui'), table)
         size_box = row_form.sizeComboBox
         size_box.setAccessibleName(f'Размер товара «{line.product_name}»')
         for size_id, title in sorted(sizes.items(), key=lambda entry: (size_order(entry[1]), entry[0])):

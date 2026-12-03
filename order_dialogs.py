@@ -1,11 +1,7 @@
 from datetime import date
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
-    QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea,
-    QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
-)
+from PySide6.QtWidgets import QDialog, QHeaderView, QListWidgetItem, QMessageBox, QTableWidgetItem
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -14,13 +10,7 @@ from auth import find_user, is_customer
 from models import Product, Size, Stock, User
 from orders import OrderError, PricesChanged, add_to_cart, format_price, get_prices, save_order
 from tovar import load_photo
-
-
-def make_label(value=''):
-    label = QLabel(value)
-    label.setTextFormat(Qt.TextFormat.PlainText)
-    label.setWordWrap(True)
-    return label
+from ui_loader import load_form
 
 
 class LoginDialog(QDialog):
@@ -28,21 +18,8 @@ class LoginDialog(QDialog):
         super().__init__(parent)
         self.database = database
         self.user = None
-        self.setWindowTitle('Вход в каталог')
-        self.setMinimumWidth(350)
-        form = QFormLayout(self)
-        self.login = QLineEdit()
-        form.addRow('&Логин', self.login)
-        self.message = make_label()
-        form.addRow(self.message)
-        actions = QDialogButtonBox()
-        submit = actions.addButton('Войти', QDialogButtonBox.ButtonRole.AcceptRole)
-        submit.setProperty('primary', True)
-        submit.setDefault(True)
-        actions.addButton('Отмена', QDialogButtonBox.ButtonRole.RejectRole)
-        actions.accepted.connect(self.sign_in)
-        actions.rejected.connect(self.reject)
-        form.addRow(actions)
+        load_form(self, 'login.ui')
+        self.submit.clicked.connect(self.sign_in)
         self.login.setFocus()
 
     def sign_in(self):
@@ -81,53 +58,9 @@ class Info(QDialog):
         self.cart = cart
         self.user = None
         self.can_order = False
-        self.setWindowTitle('Карточка товара')
-        self.resize(640, 485)
-        layout = QVBoxLayout(self)
-        layout.setSpacing(12)
-
-        panel = QWidget()
-        panel.setObjectName('infoPanel')
-        overview = QHBoxLayout(panel)
-        overview.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.photo = make_label()
-        self.photo.setObjectName('productPhoto')
-        self.photo.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.photo.setFixedSize(144, 144)
-        overview.addWidget(self.photo, alignment=Qt.AlignmentFlag.AlignTop)
-
-        fields = QFormLayout()
-        fields.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
-        self.fields = {}
-        for title in ('Наименование', 'Производство', 'Категория', 'Цена со скидкой',
-                      'Состав', 'Описание', 'Размерный ряд'):
-            label = make_label()
-            fields.addRow(title, label)
-            self.fields[title] = label
-        overview.addLayout(fields, 1)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setWidget(panel)
-        layout.addWidget(scroll, 1)
-
-        selection = QFormLayout()
-        self.size = QComboBox()
-        selection.addRow('Доступные &размеры', self.size)
-        self.quantity = QSpinBox()
-        selection.addRow('&Количество пар', self.quantity)
-        layout.addLayout(selection)
-        self.notice = make_label()
-        layout.addWidget(self.notice)
-
-        actions = QDialogButtonBox()
-        self.add_button = actions.addButton('Добавить в заказ', QDialogButtonBox.ButtonRole.AcceptRole)
-        self.add_button.setProperty('primary', True)
-        self.add_button.setDefault(True)
-        actions.addButton('Закрыть', QDialogButtonBox.ButtonRole.RejectRole)
-        self.add_button.clicked.connect(self.add_tovar)
-        actions.rejected.connect(self.reject)
-        layout.addWidget(actions)
-        self.size.currentIndexChanged.connect(self.change_amount)
+        load_form(self, 'product_info.ui')
+        self.addProduct.clicked.connect(self.add_tovar)
+        self.sizeComboBox.currentIndexChanged.connect(self.change_amount)
 
     def show_info(self, product_id, user, *, allow_order=True):
         try:
@@ -151,20 +84,20 @@ class Info(QDialog):
 
     def fill(self):
         tovar = self.tovar
-        self.photo.setAccessibleName(f'Изображение товара: {tovar.name}')
-        photo = load_photo(tovar, 144)
+        self.productPhoto.setAccessibleName(f'Изображение товара: {tovar.name}')
+        photo = load_photo(tovar, self.productPhoto.width())
         if photo.isNull():
-            self.photo.setText('Нет фото')
+            self.productPhoto.setText('Нет фото')
         else:
-            self.photo.setPixmap(photo)
+            self.productPhoto.setPixmap(photo)
 
         category = tovar.subcathegory
-        self.fields['Наименование'].setText(tovar.name)
-        self.fields['Производство'].setText(tovar.manufacturer.title)
-        self.fields['Категория'].setText(f'{category.cathegory.title} / {category.title}')
-        self.fields['Цена со скидкой'].setText(format_price(self.price))
-        self.fields['Состав'].setText(tovar.composition or '—')
-        self.fields['Описание'].setText(tovar.description or '—')
+        self.productName.setText(tovar.name)
+        self.manufacturer.setText(tovar.manufacturer.title)
+        self.category.setText(f'{category.cathegory.title} / {category.title}')
+        self.priceValue.setText(format_price(self.price))
+        self.composition.setText(tovar.composition or '—')
+        self.description.setText(tovar.description or '—')
         self.fill_sizes()
 
     def fill_sizes(self):
@@ -176,10 +109,10 @@ class Info(QDialog):
 
         sizes = sorted(sizes.values(), key=lambda size: size_order(size.title))
         titles = [size.title for size in sizes]
-        self.fields['Размерный ряд'].setText(', '.join(titles) or '—')
+        self.sizeRange.setText(', '.join(titles) or '—')
 
-        self.size.clear()
-        self.size.addItem('Выберите размер')
+        self.sizeComboBox.clear()
+        self.sizeComboBox.addItem('Выберите размер')
         self.available = {}
         for size in sizes:
             amount = stock[size.id]
@@ -188,11 +121,11 @@ class Info(QDialog):
                 amount -= added.quantity
             if amount > 0:
                 self.available[size.id] = amount
-                self.size.addItem(size.title, size)
+                self.sizeComboBox.addItem(size.title, size)
 
-        has_sizes = self.size.count() > 1
+        has_sizes = self.sizeComboBox.count() > 1
         can_order = self.can_order and has_sizes
-        self.size.setEnabled(can_order)
+        self.sizeComboBox.setEnabled(can_order)
         self.quantity.setValue(1)
         self.change_amount()
         self.notice.setVisible(not can_order)
@@ -205,17 +138,17 @@ class Info(QDialog):
         else:
             self.notice.setText('Нет размеров в наличии.')
         if can_order:
-            self.size.setFocus()
+            self.sizeComboBox.setFocus()
 
     def change_amount(self):
-        size = self.size.currentData()
+        size = self.sizeComboBox.currentData()
         chosen = self.can_order and size is not None
         self.quantity.setRange(0, self.available[size.id] if chosen else 1)
         self.quantity.setEnabled(chosen)
-        self.add_button.setEnabled(chosen)
+        self.addProduct.setEnabled(chosen)
 
     def add_tovar(self):
-        size = self.size.currentData()
+        size = self.sizeComboBox.currentData()
         if not self.can_order or size is None:
             return
         amount = self.quantity.value()
@@ -251,38 +184,13 @@ class CartDialog(QDialog):
         self.user_id = user_id
         self.cart = cart
         self.order = None
-        self.setWindowTitle('Оформление заказа')
-        self.resize(720, 420)
-        layout = QVBoxLayout(self)
-        self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(['Товар', 'Размер', 'Пар', 'Цена', 'Сумма'])
-        self.table.setAccessibleName('Позиции заказа')
-        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.verticalHeader().hide()
+        load_form(self, 'cart.ui')
+        self.catalogControls.hide()
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        layout.addWidget(self.table)
-        self.remove = QPushButton('Удалить позицию')
-        self.remove.clicked.connect(self.remove_item)
-        self.total = make_label()
-        summary = QHBoxLayout()
-        summary.addWidget(self.remove)
-        summary.addStretch()
-        summary.addWidget(self.total)
-        layout.addLayout(summary)
-        self.message = make_label()
-        layout.addWidget(self.message)
-        actions = QDialogButtonBox()
-        self.confirm = actions.addButton('Подтвердить заказ', QDialogButtonBox.ButtonRole.AcceptRole)
-        self.confirm.setProperty('primary', True)
-        self.confirm.setAutoDefault(False)
-        self.cancel = actions.addButton('Продолжить покупки', QDialogButtonBox.ButtonRole.RejectRole)
-        actions.accepted.connect(self.save)
-        actions.rejected.connect(self.reject)
-        layout.addWidget(actions)
+        self.removeItem.clicked.connect(self.remove_item)
+        self.confirm.clicked.connect(self.save)
         self.table.itemSelectionChanged.connect(self.update_remove)
         self.fill()
 
@@ -302,7 +210,7 @@ class CartDialog(QDialog):
         self.update_remove()
 
     def update_remove(self):
-        self.remove.setEnabled(bool(self.table.selectedItems()))
+        self.removeItem.setEnabled(bool(self.table.selectedItems()))
 
     def remove_item(self):
         selected = self.table.selectedIndexes()
@@ -332,24 +240,10 @@ class NewOrderDialog(CartDialog):
     def __init__(self, database, user, parent=None):
         super().__init__(database, None, {}, parent)
         self.user = user
-        self.setWindowTitle('Новый заказ')
-        self.resize(720, 620)
-        self.cancel.setText('Отмена')
-
-        self.customer = QComboBox()
-        self.customer.addItem('Выберите клиента')
-        self.search = QLineEdit()
-        self.search.setClearButtonEnabled(True)
-        fields = QFormLayout()
-        fields.addRow('&Клиент', self.customer)
-        fields.addRow('&Поиск по названию', self.search)
-        self.layout().insertLayout(0, fields)
-        self.catalog = QListWidget()
-        self.catalog.setAccessibleName('Каталог товаров')
-        self.layout().insertWidget(1, self.catalog)
-        self.open_product = QPushButton('Открыть товар')
-        self.open_product.setAutoDefault(False)
-        self.layout().insertWidget(2, self.open_product)
+        self.setWindowTitle(self.property('newOrderTitle'))
+        self.resize(self.property('newOrderSize'))
+        self.cancel.setText(self.cancel.property('newOrderText'))
+        self.catalogControls.show()
 
         with Session(database) as db:
             for customer in db.query(User).order_by(User.surname, User.name, User.id):
@@ -362,7 +256,7 @@ class NewOrderDialog(CartDialog):
         self.search.textChanged.connect(self.filter_catalog)
         self.catalog.currentItemChanged.connect(self.update_product_button)
         self.catalog.itemActivated.connect(self.show_product)
-        self.open_product.clicked.connect(self.show_product)
+        self.openProduct.clicked.connect(self.show_product)
         self.filter_catalog()
 
     def filter_catalog(self):
@@ -376,7 +270,7 @@ class NewOrderDialog(CartDialog):
         self.update_product_button()
 
     def update_product_button(self):
-        self.open_product.setEnabled(self.catalog.currentItem() is not None)
+        self.openProduct.setEnabled(self.catalog.currentItem() is not None)
 
     def show_product(self):
         item = self.catalog.currentItem()

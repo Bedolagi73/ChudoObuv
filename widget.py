@@ -1,9 +1,7 @@
 import sys
 from datetime import date
 
-from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabel,
-                               QListWidgetItem, QMessageBox, QPushButton, QVBoxLayout, QWidget)
-from ui_form import Ui_Widget
+from PySide6.QtWidgets import QApplication, QDialog, QListWidgetItem, QMessageBox
 from PySide6.QtGui import QFont, QIcon, QPixmap, QStandardItem, QStandardItemModel
 from PySide6.QtCore import QSize, QSignalBlocker, Qt, QTimer
 from sqlalchemy import or_
@@ -14,6 +12,7 @@ from models import engine, Product, Cathegory, Subcathegory, DatabaseConfigError
 from order_dialogs import CartDialog, Info, LoginDialog
 from orders import Orders, add_to_cart, get_prices
 from tovar import BASE_DIR, Tovar
+from ui_loader import load_form
 
 IMPORT_DIR = BASE_DIR / 'import'
 
@@ -28,24 +27,24 @@ def set_style(app):
         app.setWindowIcon(QIcon(str(icon)))
 
 
-class Widget(QWidget):
-    def __init__(self, parent=None, *, user=None, on_product_selected=None):
+class Widget(QDialog):
+    def __init__(self, parent=None, *, user=None, selecting_product=False):
         super().__init__(parent)
-        self.ui = Ui_Widget()
-        self.ui.setupUi(self)
+        self.ui = load_form(self, 'form.ui')
         self.user = user
-        self.on_product_selected = on_product_selected
+        self.selecting_product = selecting_product
+        self.selected_product = None
+        if selecting_product:
+            self.setWindowTitle(self.property('selectionWindowTitle'))
+            self.ui.openButton.setText(self.ui.openButton.property('selectionText'))
         self.cart = {}
         self.info_window = None
         self.orders_window = None
         self.model = QStandardItemModel(self)
         self.ui.listOrder.setModel(self.model)
-        self.make_buttons()
-        self.ui.comboBox.addItem('Сортировка: по умолчанию', None)
-        self.ui.comboBox.addItem('Цена: по возрастанию', 'asc')
-        self.ui.comboBox.addItem('Цена: по убыванию', 'desc')
-        self.ui.comboBox.setAccessibleName('Сортировка товаров по цене')
-        self.ui.comboBox.setToolTip('Выберите порядок цены')
+        self.bind_controls()
+        self.ui.comboBox.setItemData(1, 'asc')
+        self.ui.comboBox.setItemData(2, 'desc')
         self.ui.comboBox.currentIndexChanged.connect(self.load_tovars)
         # ищем после небольшой паузы, а не отправляем запрос на каждую букву
         self.search_timer = QTimer(self)
@@ -56,7 +55,6 @@ class Widget(QWidget):
         if engine is None:
             raise DatabaseConfigError(config_error)
 
-        self.ui.categoryComboBox.addItem('Все категории', None)
         with Session(engine) as db:
             categories = db.query(Cathegory).order_by(Cathegory.title, Cathegory.id).all()
             for category in categories:
@@ -64,40 +62,16 @@ class Widget(QWidget):
         self.ui.categoryComboBox.currentIndexChanged.connect(self.load_tovars)
         self.load_tovars(startup=True)
 
-    def make_buttons(self):
-        self.ui.gridLayout.removeWidget(self.ui.label)
-        self.ui.gridLayout.removeItem(self.ui.horizontalSpacer)
-        bar = QFrame()
-        bar.setObjectName('catalogHeader')
-        header = QHBoxLayout(bar)
+    def bind_controls(self):
         logo = QPixmap(str(IMPORT_DIR / 'logo.png'))
+        self.ui.logoLabel.setVisible(not logo.isNull())
         if not logo.isNull():
-            logo_label = QLabel()
-            logo_label.setAccessibleName('Логотип Чудо Обувь')
-            logo_label.setPixmap(logo.scaled(128, 56, Qt.AspectRatioMode.KeepAspectRatio,
-                                             Qt.TransformationMode.SmoothTransformation))
-            header.addWidget(logo_label)
-        self.ui.label.setObjectName('catalogTitle')
-        header.addWidget(self.ui.label)
-        header.addStretch()
-        self.account = QLabel()
-        self.account.setTextFormat(Qt.TextFormat.PlainText)
-        header.addWidget(self.account)
-        self.login_button = QPushButton()
-        self.login_button.clicked.connect(self.change_user)
-        header.addWidget(self.login_button)
-        self.cart_button = self.ui.cartButton
-        self.cart_button.setProperty('primary', True)
-        self.cart_button.clicked.connect(self.open_cart)
+            self.ui.logoLabel.setPixmap(logo.scaled(128, 56, Qt.AspectRatioMode.KeepAspectRatio,
+                                                   Qt.TransformationMode.SmoothTransformation))
+        self.ui.loginButton.clicked.connect(self.change_user)
+        self.ui.cartButton.clicked.connect(self.open_cart)
         self.ui.ordersButton.clicked.connect(self.show_orders)
-        self.ui.gridLayout.addWidget(bar, 0, 0, 1, 2)
-
-        self.open_button = QPushButton('Выбрать товар' if self.on_product_selected else 'Открыть товар')
-        self.open_button.clicked.connect(self.show_selected)
-        order_index = self.ui.controlsLayout.indexOf(self.ui.orderLabel)
-        self.ui.controlsLayout.insertWidget(order_index, self.open_button)
-        self.ui.controlsLayout.setStretchFactor(self.ui.listOrder, 1)
-        self.ui.controlsLayout.addStretch()
+        self.ui.openButton.clicked.connect(self.show_selected)
         self.ui.listWidget.itemClicked.connect(self.showInfo)
         self.ui.listWidget.itemActivated.connect(self.showInfo)
         self.ui.listWidget.currentItemChanged.connect(self.update_buttons)
@@ -105,18 +79,23 @@ class Widget(QWidget):
 
     def update_buttons(self):
         logged_in = self.user is not None
-        selecting_product = self.on_product_selected is not None
-        customer = not selecting_product and is_customer(self.user)
-        self.account.setText(str(self.user) if logged_in else 'Гость')
-        self.login_button.setText('Выйти' if logged_in else 'Войти')
-        self.login_button.setVisible(not selecting_product)
+        customer = not self.selecting_product and is_customer(self.user)
+        self.ui.accountLabel.setText(str(self.user) if logged_in else 'Гость')
+        self.ui.loginButton.setText('Выйти' if logged_in else 'Войти')
+        self.ui.loginButton.setVisible(not self.selecting_product)
         self.ui.controlsFrame.setEnabled(logged_in)
-        self.cart_button.setText(f'Оформить заказ ({sum(line.quantity for line in self.cart.values())})')
-        self.cart_button.setVisible(customer)
+        self.ui.cartButton.setText(f'Оформить заказ ({sum(line.quantity for line in self.cart.values())})')
+        self.ui.cartButton.setVisible(customer)
         self.ui.orderLabel.setVisible(customer)
         self.ui.listOrder.setVisible(customer)
-        self.ui.ordersButton.setVisible(not selecting_product and can_manage_orders(self.user))
-        self.open_button.setEnabled(self.ui.listWidget.currentItem() is not None)
+        self.ui.ordersButton.setVisible(not self.selecting_product and can_manage_orders(self.user))
+        self.ui.openButton.setEnabled(self.ui.listWidget.currentItem() is not None)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape and not self.selecting_product:
+            event.ignore()
+            return
+        super().keyPressEvent(event)
 
     def change_user(self):
         if self.user is not None:
@@ -151,8 +130,9 @@ class Widget(QWidget):
         tovar = self.ui.listWidget.itemWidget(item)
         if tovar is None:
             return
-        if self.on_product_selected is not None:
-            self.on_product_selected(tovar.tovar, item.data(Qt.ItemDataRole.UserRole))
+        if self.selecting_product:
+            self.selected_product = tovar.tovar, item.data(Qt.ItemDataRole.UserRole)
+            self.accept()
             return
         # Окно создаём при первом открытии карточки.
         if self.info_window is None:
@@ -198,7 +178,6 @@ class Widget(QWidget):
             return
         if self.orders_window is None:
             self.orders_window = Orders(engine, self.user, self, product_picker=self.select_order_product)
-            self.orders_window.setWindowModality(Qt.WindowModality.WindowModal)
             self.orders_window.finished.connect(self.orders_closed)
         else:
             self.orders_window.user = self.user
@@ -206,25 +185,12 @@ class Widget(QWidget):
         self.orders_window.show()
 
     def select_order_product(self, parent):
-        dialog = QDialog(parent)
-        try:
-            selected = None
-
-            def select_product(product, price):
-                nonlocal selected
-                selected = product, price
-                dialog.accept()
-
-            catalog = Widget(dialog, user=self.user, on_product_selected=select_product)
-            dialog.setWindowTitle('Выбор товара для заказа')
-            dialog.resize(catalog.size())
-            layout = QVBoxLayout(dialog)
-            layout.setContentsMargins(0, 0, 0, 0)
-            layout.addWidget(catalog)
-            if dialog.exec() == QDialog.DialogCode.Accepted:
-                return selected
-        finally:
-            dialog.deleteLater()
+        catalog = Widget(parent, user=self.user, selecting_product=True)
+        accepted = catalog.exec() == QDialog.DialogCode.Accepted
+        selected = catalog.selected_product
+        catalog.deleteLater()
+        if accepted:
+            return selected
 
     def orders_closed(self):
         if self.orders_window.changed:
