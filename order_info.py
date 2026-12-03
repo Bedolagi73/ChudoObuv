@@ -1,7 +1,9 @@
 from collections import Counter
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
+from PySide6.QtCore import QPersistentModelIndex
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtUiTools import QUiLoader
 from PySide6.QtWidgets import QDialog, QHeaderView, QMessageBox
@@ -26,13 +28,17 @@ class OrderInfo(QDialog):
         self.product_picker = product_picker
         self.can_edit = False
         self.product_rows = []
+        self.removed_rows = []
         self.editor_loader = QUiLoader(self)
         self.ui = load_form(self, 'order_info.ui')
         self.ui.dateEdit.setDateRange(date.min, date.max)
         self.model = QStandardItemModel(self)
         self.model.setHorizontalHeaderLabels(self.ui.tblTovars.property('columnHeaders'))
         self.ui.tblTovars.setModel(self.model)
-        self.ui.tblTovars.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.remove_column = self.model.columnCount() - 1
+        header = self.ui.tblTovars.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(self.remove_column, QHeaderView.ResizeMode.ResizeToContents)
         self.ui.btnAddProduct.clicked.connect(self.choose_product)
         self.ui.btnSave.clicked.connect(self.save)
 
@@ -79,6 +85,7 @@ class OrderInfo(QDialog):
         self.ui.cmbxUsers.setEnabled(self.can_edit)
         self.ui.btnAddProduct.setVisible(self.can_edit)
         self.ui.btnSave.setVisible(self.can_edit)
+        self.ui.tblTovars.setColumnHidden(self.remove_column, not self.can_edit)
         self.ui.statusLabel.hide()
         self.fill_products(items)
         self.show()
@@ -88,6 +95,7 @@ class OrderInfo(QDialog):
     def fill_products(self, items):
         self.model.removeRows(0, self.model.rowCount())
         self.product_rows.clear()
+        self.removed_rows.clear()
         self.ordered_sizes = {}
         self.reserved = Counter()
         groups = {}
@@ -146,12 +154,33 @@ class OrderInfo(QDialog):
 
         size_box.currentIndexChanged.connect(change_size)
         quantity_box.valueChanged.connect(change_quantity)
-        for column, control in ((2, size_box), (3, quantity_box)):
+        controls = [(2, size_box), (3, quantity_box)]
+        if self.can_edit:
+            remove_button = row_form.removeButton
+            remove_button.setAccessibleName(f'Удалить товар «{line.product_name}», размер {line.size}')
+            size_box.currentTextChanged.connect(lambda title: remove_button.setAccessibleName(
+                f'Удалить товар «{line.product_name}», размер {title}'
+            ))
+            index = QPersistentModelIndex(self.model.index(row, self.remove_column))
+            remove_button.clicked.connect(lambda: self.remove_product_row(index))
+            controls.append((self.remove_column, remove_button))
+
+        for column, control in controls:
             table.setIndexWidget(self.model.index(row, column), control)
         # После вставки виджетами владеет таблица.
         row_form.deleteLater()
-        row_height = max(size_box.sizeHint().height(), quantity_box.sizeHint().height()) + 1
+        row_height = max(control.sizeHint().height() for _, control in controls) + 1
         table.setRowHeight(row, max(table.rowHeight(row), row_height))
+
+    def remove_product_row(self, index):
+        if not self.can_edit or not index.isValid():
+            return
+        row = index.row()
+        items, line = self.product_rows.pop(row)
+        if items:
+            self.removed_rows.append((items, replace(line, quantity=0)))
+        self.model.removeRow(row)
+        self.ui.statusLabel.hide()
 
     def choose_product(self):
         if not self.can_edit:
@@ -170,7 +199,7 @@ class OrderInfo(QDialog):
         for stock in product.stock:
             sizes[stock.size_id] = stock.size
             available[stock.size_id] += max(stock.amount, 0)
-        for items, line in self.product_rows:
+        for items, line in self.product_rows + self.removed_rows:
             if line.product_id == product.id:
                 for item in items:
                     sizes[item.size_id] = item.size
@@ -201,6 +230,9 @@ class OrderInfo(QDialog):
     def save(self):
         if not self.can_edit:
             return
+        if self.removed_rows and not self.product_rows:
+            self.show_error('Добавьте хотя бы одну пару в заказ.')
+            return
 
         order_date = self.ui.dateEdit.date().toPython()
         user_id = self.ui.cmbxUsers.currentData()
@@ -225,7 +257,7 @@ class OrderInfo(QDialog):
                 if result.rowcount != 1:
                     self.show_error('Заказ изменён или удалён. Откройте карточку заново.')
                     return
-                update_order_items(db, self.order_id, self.product_rows)
+                update_order_items(db, self.order_id, self.product_rows + self.removed_rows)
         except PricesChanged as error:
             for row, line in additions.items():
                 line.unit_price = error.prices[line.product_id]

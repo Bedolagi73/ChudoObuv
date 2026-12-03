@@ -20,6 +20,12 @@
      <property name="minimum"><number>1</number></property>
     </widget>
    </item>
+   <item>
+    <widget class="QPushButton" name="removeButton">
+     <property name="text"><string>Удалить</string></property>
+     <property name="autoDefault"><bool>false</bool></property>
+    </widget>
+   </item>
   </layout>
  </widget>
  <resources/>
